@@ -17,40 +17,29 @@
 package com.parasoft.findings.utils.common.variables;
 
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Resolves Parasoft environment variable expressions such as
- * <code>${env_var:PARASOFT_DIR}</code>.
- *
- * <p>The expression format follows the environment variable resolver used by
- * the xtest common implementation. The environment is supplied by the caller
- * so that applications and CI plugins can control which environment is used.</p>
- */
 public final class EnvironmentVariablesResolver {
     private static final Pattern ENVIRONMENT_VARIABLE_PATTERN = Pattern.compile("\\$\\{env_var:([^}]+)}");
 
     private EnvironmentVariablesResolver() {
     }
 
-    /**
-     * Resolves all environment variable expressions in the supplied text.
-     *
-     * @param expression text that may contain environment variable expressions
-     * @param environmentVariables environment variable names and values
-     * @return the resolved text, the original text when the environment map is null,
-     *         or null when an expression refers to an undefined variable
-     */
-    public static String resolve(String expression, Map<String, String> environmentVariables) {
-        if (expression == null || environmentVariables == null) {
+    public static String resolve(String expression, Map<String, String> overriddenVariables) {
+        if (expression == null) {
             return expression;
         }
 
         Matcher matcher = ENVIRONMENT_VARIABLE_PATTERN.matcher(expression);
         StringBuffer resolvedExpression = new StringBuffer();
         while (matcher.find()) {
-            String value = environmentVariables.get(matcher.group(1));
+            String variableName = matcher.group(1);
+            String value = overriddenVariables == null ? null : overriddenVariables.get(variableName);
+            if (value == null) {
+                value = System.getenv(variableName);
+            }
             if (value == null) {
                 return null;
             }
@@ -58,5 +47,23 @@ public final class EnvironmentVariablesResolver {
         }
         matcher.appendTail(resolvedExpression);
         return resolvedExpression.toString();
+    }
+
+    public static Properties resolve(Properties rawProperties, Map<String, String> overriddenVariables) {
+        Properties resolvedProperties = new Properties();
+        if (rawProperties == null) {
+            return resolvedProperties;
+        }
+        resolvedProperties.putAll(rawProperties);
+        for (String propertyName : rawProperties.stringPropertyNames()) {
+            String rawValue = rawProperties.getProperty(propertyName);
+            String resolvedValue = resolve(rawValue, overriddenVariables);
+            if (resolvedValue == null) {
+                resolvedProperties.remove(propertyName);
+            } else {
+                resolvedProperties.setProperty(propertyName, resolvedValue);
+            }
+        }
+        return resolvedProperties;
     }
 }

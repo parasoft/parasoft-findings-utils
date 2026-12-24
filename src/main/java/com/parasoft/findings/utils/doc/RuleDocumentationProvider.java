@@ -17,7 +17,6 @@
 package com.parasoft.findings.utils.doc;
 
 import com.parasoft.findings.utils.common.IStringConstants;
-import com.parasoft.findings.utils.common.variables.EnvironmentVariablesResolver;
 import com.parasoft.findings.utils.common.util.FileUtil;
 import com.parasoft.findings.utils.common.util.StringUtil;
 import com.parasoft.findings.utils.common.util.URLUtil;
@@ -27,7 +26,6 @@ import com.parasoft.findings.utils.doc.remote.RulesRestClient;
 
 import java.io.*;
 import java.net.URL;
-import java.util.Map;
 import java.util.Properties;
 
 import static com.parasoft.findings.utils.doc.remote.RulesRestClient.DTP_URL;
@@ -43,42 +41,6 @@ public class RuleDocumentationProvider {
     public RuleDocumentationProvider(Properties settings) {
         _settings = settings;
         _rulesRestClient = getRulesRestClient();
-    }
-
-    /**
-     * Creates a provider and resolves Parasoft environment variables in report.rules.
-     * <p>
-     * Each <code>${env_var:NAME}</code> in report.rules is replaced by the value of NAME.
-     * If any referenced variable is undefined, report.rules is ignored and a warning is logged.
-     * </p>
-     *
-     * @param settings settings containing report.rules
-     * @param environmentVariables variables used to resolve report.rules. Typically {@link System#getenv()};
-     *                             CI plugins should pass the build environment variables instead.
-     */
-    public RuleDocumentationProvider(Properties settings, Map<String, String> environmentVariables) {
-        _settings = resolveEnvironmentVariables(settings, environmentVariables);
-        _rulesRestClient = getRulesRestClient();
-    }
-
-    private static Properties resolveEnvironmentVariables(Properties settings, Map<String, String> environmentVariables) {
-        Properties resolvedSettings = new Properties();
-        if (settings != null) {
-            resolvedSettings.putAll(settings);
-        }
-        String ruleDocLocation = resolvedSettings.getProperty("report.rules");
-        if (ruleDocLocation == null || environmentVariables == null) {
-            return resolvedSettings;
-        }
-
-        String resolvedLocation = EnvironmentVariablesResolver.resolve(ruleDocLocation, environmentVariables);
-        if (resolvedLocation == null) {
-            Logger.getLogger().warn("Environment variable used in report.rules is not defined."); //$NON-NLS-1$
-            resolvedSettings.remove("report.rules");
-            return resolvedSettings;
-        }
-        resolvedSettings.setProperty("report.rules", resolvedLocation);
-        return resolvedSettings;
     }
 
     private RulesRestClient getRulesRestClient() {

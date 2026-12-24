@@ -3,17 +3,10 @@ package com.parasoft.findings.utils.doc;
 import com.parasoft.findings.utils.common.logging.FindingsLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
-import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,9 +14,6 @@ import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 public class RuleDocumentationProviderTest {
-
-    @TempDir
-    Path temporaryDirectory;
 
     private final String dtpUrl = System.getProperty("testDtpUrl"); // Use the same key as in maven-surefire-plugin configuration.
     private final String xtestVersion = System.getProperty("testXtestVersion");
@@ -117,59 +107,6 @@ public class RuleDocumentationProviderTest {
         RuleDocumentationProvider underTest = new RuleDocumentationProvider(properties);
         String localRuleDocLocation = underTest.getRuleDocLocation(null, "APSC_DV-000160-a");
         assertEquals(new File("src/test/resources/ruledoc", "APSC_DV-000160-a.html").getAbsolutePath(), localRuleDocLocation);
-    }
-
-    @Test
-    public void testGetRuleDocLocation_fromParasoftEnvironmentVariables() throws IOException {
-        Path documentationDirectory = temporaryDirectory.resolve("Parasoft $5 50% installation")
-                .resolve("rules")
-                .resolve("docs");
-        Files.createDirectories(documentationDirectory);
-        Path ruleDocumentation = documentationDirectory.resolve("APSC_DV-000160-a.html");
-        Files.write(ruleDocumentation, "<html>Rule documentation</html>".getBytes(StandardCharsets.UTF_8));
-
-        Properties properties = new Properties();
-        properties.setProperty("report.rules", "${env_var:PARASOFT_DIR}/rules/${env_var:DOCS_DIR}/");
-        Map<String, String> environment = new HashMap<>();
-        environment.put("PARASOFT_DIR", temporaryDirectory.resolve("Parasoft $5 50% installation").toString());
-        environment.put("DOCS_DIR", "docs");
-
-        RuleDocumentationProvider underTest = new RuleDocumentationProvider(properties, environment);
-
-        assertEquals(ruleDocumentation.toFile().getAbsolutePath(),
-                underTest.getRuleDocLocation(null, "APSC_DV-000160-a"));
-    }
-
-    @Test
-    public void testGetRuleDocLocation_fromParasoftEnvironmentVariables_undefinedVariable() {
-        Properties properties = new Properties();
-        properties.setProperty("report.rules", "${env_var:PARASOFT_DIR}/rules/docs/");
-
-        RuleDocumentationProvider underTest = new RuleDocumentationProvider(properties, new HashMap<>());
-
-        assertNull(underTest.getRuleDocLocation(null, "APSC_DV-000160-a"));
-    }
-
-    @Test
-    public void testGetRuleDocLocation_fromParasoftEnvironmentVariables_noPlaceholder() {
-        Properties properties = new Properties();
-        properties.setProperty("report.rules", new File("src/test/resources/ruledoc").getAbsolutePath());
-
-        RuleDocumentationProvider underTest = new RuleDocumentationProvider(properties, new HashMap<>());
-
-        assertEquals(new File("src/test/resources/ruledoc", "APSC_DV-000160-a.html").getAbsolutePath(),
-                underTest.getRuleDocLocation(null, "APSC_DV-000160-a"));
-    }
-
-    @Test
-    public void testGetRuleDocLocation_fromParasoftEnvironmentVariables_nullEnvironment() {
-        Properties properties = new Properties();
-        properties.setProperty("report.rules", new File("src/test/resources/ruledoc").getAbsolutePath());
-
-        RuleDocumentationProvider underTest = new RuleDocumentationProvider(properties, null);
-
-        assertEquals(new File("src/test/resources/ruledoc", "APSC_DV-000160-a.html").getAbsolutePath(),
-                underTest.getRuleDocLocation(null, "APSC_DV-000160-a"));
     }
 
     @Test
