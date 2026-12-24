@@ -75,6 +75,29 @@ public class RuleDocumentationProvider {
     }
 
     /**
+     * Loads documentation for the requested rule, preferring explicitly configured local documentation.
+     * Documentation downloaded from DTP must contain the requested rule ID.
+     *
+     * @param analyzer the analyzer connected with the given rule, may be null for local documentation
+     * @param ruleId the requested rule identifier
+     * @return the rule documentation, or an empty string if it is unavailable
+     */
+    public String getRuleDocContent(String analyzer, String ruleId) {
+        if (StringUtil.isEmptyTrimmed(ruleId)) {
+            return IStringConstants.EMPTY;
+        }
+        RuleDocumentationLocationHelper ruleDocHelper = new RuleDocumentationLocationHelper(ruleId, analyzer, _rulesRestClient, _settings);
+        String localLocation = ruleDocHelper.getLocalRuleDocLocation();
+        if (localLocation != null) {
+            return getRuleDocContent(localLocation);
+        }
+
+        // A location from DTP is always handled by the remote client, regardless of its URL scheme.
+        String dtpLocation = ruleDocHelper.getDtpRuleDocLocation();
+        return dtpLocation == null ? IStringConstants.EMPTY : _rulesRestClient.getRuleContent(dtpLocation, ruleId);
+    }
+
+    /**
      * Get the rule doc content from the given location.</br>
      * It supports retrieving the doc from DTP, zip file or folder depending on the location type detected by the ruleDocLocation parameter.</br>
      * @param ruleDocLocation the value should get from {@link #getRuleDocLocation(String, String)}<br/>
