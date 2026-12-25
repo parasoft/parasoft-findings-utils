@@ -1,15 +1,18 @@
 package com.parasoft.findings.utils.common.variables;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class EnvironmentVariablesResolverTest {
+    private static final String UNDEFINED_REFERENCE = "${env_var:PARASOFT_DIR_UNDEFINED_FOR_TEST}";
+
     @Test
     public void testResolve() {
         Map<String, String> environmentVariables = new HashMap<>();
@@ -23,9 +26,20 @@ public class EnvironmentVariablesResolverTest {
 
     @Test
     public void testResolve_undefinedVariable() {
-        Map<String, String> environmentVariables = new HashMap<>();
+        String expression = UNDEFINED_REFERENCE + "\\rules";
 
-        assertNull(EnvironmentVariablesResolver.resolve("${env_var:PARASOFT_DIR}/rules/", environmentVariables));
+        assertEquals(expression, EnvironmentVariablesResolver.resolve(expression, new HashMap<>()));
+    }
+
+    @Test
+    public void testResolve_definedAndUndefinedVariables() {
+        Map<String, String> environmentVariables = new HashMap<>();
+        environmentVariables.put("ROOT", "C:\\system");
+
+        assertEquals("C:\\system\\" + UNDEFINED_REFERENCE,
+                EnvironmentVariablesResolver.resolve("${env_var:ROOT}\\" + UNDEFINED_REFERENCE, environmentVariables));
+        assertEquals(UNDEFINED_REFERENCE + "\\C:\\system",
+                EnvironmentVariablesResolver.resolve(UNDEFINED_REFERENCE + "\\${env_var:ROOT}", environmentVariables));
     }
 
     @Test
@@ -35,11 +49,24 @@ public class EnvironmentVariablesResolverTest {
         assertEquals("rules/docs/", EnvironmentVariablesResolver.resolve("rules/docs/", environmentVariables));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"${ROOT}", "${ENV_VAR:ROOT}", "${env_var:}", "${env_var:ROOT"})
+    public void testResolve_ignoresNonMatchingReferences(String reference) {
+        Map<String, String> environmentVariables = new HashMap<>();
+        environmentVariables.put("ROOT", "C:\\system");
+        environmentVariables.put("", "empty-name-value");
+
+        assertEquals(reference, EnvironmentVariablesResolver.resolve(reference, environmentVariables));
+        assertEquals("C:\\system\\" + reference,
+                EnvironmentVariablesResolver.resolve("${env_var:ROOT}\\" + reference, environmentVariables));
+    }
+
     @Test
     public void testResolve_nullEnvironment() {
-        assertEquals(System.getenv("PATH"),
+        String path = System.getenv("PATH");
+        assertEquals(path == null ? "${env_var:PATH}" : path,
                 EnvironmentVariablesResolver.resolve("${env_var:PATH}", null));
-        assertNull(EnvironmentVariablesResolver.resolve("${env_var:PARASOFT_DIR_UNDEFINED_FOR_TEST}", null));
+        assertEquals(UNDEFINED_REFERENCE, EnvironmentVariablesResolver.resolve(UNDEFINED_REFERENCE, null));
     }
 
     @Test
@@ -58,12 +85,17 @@ public class EnvironmentVariablesResolverTest {
     }
 
     @Test
-    public void testResolve_propertiesRemovesUndefinedVariable() {
+    public void testResolve_propertiesKeepsUndefinedVariable() {
         Properties rawProperties = new Properties();
-        rawProperties.setProperty("report.rules", "file:///${env_var:PARASOFT_DIR_UNDEFINED_FOR_TEST}/rules/docs/");
+        String rawValue = "file:///" + UNDEFINED_REFERENCE + "/rules/docs/";
+        rawProperties.setProperty("report.rules", rawValue);
+        rawProperties.setProperty("mixed.rules", "${env_var:ROOT}\\" + UNDEFINED_REFERENCE);
+        Map<String, String> overriddenVariables = new HashMap<>();
+        overriddenVariables.put("ROOT", "C:\\system");
 
-        Properties resolvedProperties = EnvironmentVariablesResolver.resolve(rawProperties, new HashMap<>());
+        Properties resolvedProperties = EnvironmentVariablesResolver.resolve(rawProperties, overriddenVariables);
 
-        assertNull(resolvedProperties.getProperty("report.rules"));
+        assertEquals(rawValue, resolvedProperties.getProperty("report.rules"));
+        assertEquals("C:\\system\\" + UNDEFINED_REFERENCE, resolvedProperties.getProperty("mixed.rules"));
     }
 }

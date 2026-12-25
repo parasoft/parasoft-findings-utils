@@ -27,6 +27,10 @@ public final class EnvironmentVariablesResolver {
     private EnvironmentVariablesResolver() {
     }
 
+    /**
+     * Replaces environment variable references, leaving unresolved references unchanged.
+     * Values in {@code overriddenVariables} take precedence over the system environment.
+     */
     public static String resolve(String expression, Map<String, String> overriddenVariables) {
         if (expression == null) {
             return expression;
@@ -41,7 +45,7 @@ public final class EnvironmentVariablesResolver {
                 value = System.getenv(variableName);
             }
             if (value == null) {
-                return null;
+                value = matcher.group();
             }
             matcher.appendReplacement(resolvedExpression, Matcher.quoteReplacement(value));
         }
@@ -57,12 +61,7 @@ public final class EnvironmentVariablesResolver {
         resolvedProperties.putAll(rawProperties);
         for (String propertyName : rawProperties.stringPropertyNames()) {
             String rawValue = rawProperties.getProperty(propertyName);
-            String resolvedValue = resolve(rawValue, overriddenVariables);
-            if (resolvedValue == null) {
-                resolvedProperties.remove(propertyName);
-            } else {
-                resolvedProperties.setProperty(propertyName, resolvedValue);
-            }
+            resolvedProperties.setProperty(propertyName, resolve(rawValue, overriddenVariables));
         }
         return resolvedProperties;
     }
