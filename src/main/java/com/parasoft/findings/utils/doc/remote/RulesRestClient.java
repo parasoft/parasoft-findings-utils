@@ -158,7 +158,7 @@ public final class RulesRestClient
             return IStringConstants.EMPTY;
         }
         try {
-            String contents = getStringWithValidatedRedirects(new URI(docUrl), target -> isDownloadUriAllowed(dtpUri, target));
+            String contents = getStringWithValidatedRedirects(new URI(docUrl), target -> validateDownloadUri(dtpUri, target));
             if (ruleId == null || contents.contains(ruleId)) {
                 return contents;
             }
@@ -171,22 +171,31 @@ public final class RulesRestClient
         return IStringConstants.EMPTY;
     }
 
-    static boolean isDownloadUriAllowed(URI base, URI target) {
+    static void validateDownloadUri(URI base, URI target) {
         String scheme = target.getScheme();
         if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) //$NON-NLS-1$ //$NON-NLS-2$
-                || !scheme.equalsIgnoreCase(base.getScheme())
-                || target.getHost() == null || !target.getHost().equalsIgnoreCase(base.getHost())
-                || target.getUserInfo() != null || effectivePort(target) != effectivePort(base)) {
-            return false;
+                || !scheme.equalsIgnoreCase(base.getScheme())) {
+            throw new IllegalArgumentException("The documentation URL must use the same HTTP or HTTPS scheme as the configured DTP URL"); //$NON-NLS-1$
+        }
+        if (target.getHost() == null || !target.getHost().equalsIgnoreCase(base.getHost())) {
+            throw new IllegalArgumentException("The documentation URL hostname does not match the configured DTP hostname"); //$NON-NLS-1$
+        }
+        if (target.getUserInfo() != null) {
+            throw new IllegalArgumentException("The documentation URL contains user information"); //$NON-NLS-1$
+        }
+        if (effectivePort(target) != effectivePort(base)) {
+            throw new IllegalArgumentException("The documentation URL port does not match the configured DTP port"); //$NON-NLS-1$
         }
 
         String directory = base.resolve("grs/dtp/rulesdoc/").normalize().getPath(); //$NON-NLS-1$
         String path = target.getPath();
         // Keep the path comparison unambiguous when the HTTP client or server normalizes it.
-        return path.startsWith(directory) && path.length() > directory.length()
-                && path.indexOf('\\') < 0 && path.indexOf(';') < 0 && path.indexOf('%') < 0
-                && !target.getRawPath().toLowerCase(Locale.ROOT).contains("%2f") //$NON-NLS-1$
-                && Arrays.stream(path.split("/")).noneMatch(part -> part.equals(".") || part.equals("..")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+        if (!path.startsWith(directory) || path.length() == directory.length()
+                || path.indexOf('\\') >= 0 || path.indexOf(';') >= 0 || path.indexOf('%') >= 0
+                || target.getRawPath().toLowerCase(Locale.ROOT).contains("%2f") //$NON-NLS-1$
+                || Arrays.stream(path.split("/")).anyMatch(part -> part.equals(".") || part.equals(".."))) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+            throw new IllegalArgumentException("The documentation URL path is invalid or outside the configured DTP documentation directory"); //$NON-NLS-1$
+        }
     }
 
     private static int effectivePort(URI uri) {

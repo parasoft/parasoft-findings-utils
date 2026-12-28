@@ -34,7 +34,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Predicate;
+import java.util.function.Consumer;
 
 /**
  * Class communicates with a target DTP REST service.
@@ -102,7 +102,7 @@ public class RestClient {
         return content.asString();
     }
 
-    String getStringWithValidatedRedirects(URI uri, Predicate<URI> isDownloadAllowed) throws IOException {
+    String getStringWithValidatedRedirects(URI uri, Consumer<URI> validateDownloadUri) throws IOException {
         // Redirects are handled here so the same validation runs before every download request.
         RequestConfig requestConfig = RequestConfig.custom()
                 .setConnectTimeout(_connectionTimeoutMillis)
@@ -110,9 +110,7 @@ public class RestClient {
                 .setRedirectsEnabled(false)
                 .build();
         for (int redirects = 0; redirects <= MAX_DOCUMENT_REDIRECTS; redirects++) {
-            if (!isDownloadAllowed.test(uri)) {
-                throw new IOException("The documentation URL is outside the configured DTP documentation directory"); //$NON-NLS-1$
-            }
+            validateDownloadUri.accept(uri);
             HttpGet request = new HttpGet(uri);
             request.setConfig(requestConfig);
             try (CloseableHttpResponse response = _executor.execute(request)) {

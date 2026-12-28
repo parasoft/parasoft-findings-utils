@@ -6,17 +6,20 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class DtpRuleDownloadTest {
     private static final String RULE = "APSC_DV.000160.SRD";
@@ -27,6 +30,8 @@ class DtpRuleDownloadTest {
     private HttpServer server;
     private Properties settings;
     private String downloadLocation;
+    private final AtomicInteger availabilityProbes = new AtomicInteger();
+    private final AtomicInteger ruleLookups = new AtomicInteger();
 
     @BeforeEach
     void startServer() throws IOException {
@@ -37,9 +42,11 @@ class DtpRuleDownloadTest {
         downloadLocation = origin + DOC_DIR + "rule.html";
         server.createContext("/testing/grs/api/v1.6/rules/doc", exchange -> {
             if (exchange.getRequestURI().getRawQuery().contains("requestToCheckDTPServerAvailable")) {
+                availabilityProbes.incrementAndGet();
                 respond(exchange, 404, "application/json", "{\"status\":404,"
                         + "\"message\":\"requestToCheckDTPServerAvailable\",\"moreInfoUrl\":\"\"}");
             } else {
+                ruleLookups.incrementAndGet();
                 respond(exchange, 200, "application/json", "{\"ruleId\":\"" + RULE + "\",\"analyzerId\":\""
                         + ANALYZER + "\",\"analyzerVersion\":\"10.7.4\",\"docsUrl\":\"" + downloadLocation + "\"}");
             }
@@ -53,18 +60,24 @@ class DtpRuleDownloadTest {
     }
 
     @Test
-    void validatesEffectivePortAndDirectory() {
+    void validatesDownloadUrlAndReportsTheFailedCheck() {
         URI base = URI.create("https://dtp.example:443/testing/");
-        assertTrue(RulesRestClient.isDownloadUriAllowed(base,
+        assertDoesNotThrow(() -> RulesRestClient.validateDownloadUri(base,
                 URI.create("https://DTP.example/testing/grs/dtp/rulesdoc/analyzer/10.7.3/zh_CN/rule.html")));
-        assertFalse(RulesRestClient.isDownloadUriAllowed(base,
-                URI.create("https://dtp.example:8443/testing/grs/dtp/rulesdoc/rule.html")));
-        assertFalse(RulesRestClient.isDownloadUriAllowed(base,
-                URI.create("http://dtp.example/testing/grs/dtp/rulesdoc/rule.html")));
-        assertFalse(RulesRestClient.isDownloadUriAllowed(base,
-                URI.create("https://other.example/testing/grs/dtp/rulesdoc/rule.html")));
-        assertFalse(RulesRestClient.isDownloadUriAllowed(base,
-                URI.create("https://dtp.example/testing/grs/dtp/rulesdoc-archive/rule.html")));
+        assertDownloadRejected(base, "https://dtp.example:8443/testing/grs/dtp/rulesdoc/rule.html",
+                "The documentation URL port does not match the configured DTP port");
+        assertDownloadRejected(base, "http://dtp.example/testing/grs/dtp/rulesdoc/rule.html",
+                "The documentation URL must use the same HTTP or HTTPS scheme as the configured DTP URL");
+        assertDownloadRejected(base, "https://other.example/testing/grs/dtp/rulesdoc/rule.html",
+                "The documentation URL hostname does not match the configured DTP hostname");
+        assertDownloadRejected(base, "https://dtp.example/testing/grs/dtp/rulesdoc-archive/rule.html",
+                "The documentation URL path is invalid or outside the configured DTP documentation directory");
+    }
+
+    private static void assertDownloadRejected(URI base, String url, String expectedReason) {
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> RulesRestClient.validateDownloadUri(base, URI.create(url)));
+        assertEquals(expectedReason, failure.getMessage());
     }
 
     @Test
@@ -76,6 +89,23 @@ class DtpRuleDownloadTest {
         assertEquals(downloadLocation, provider.getRuleDocLocation(ANALYZER, RULE));
         assertEquals(unrelatedPage, provider.getRuleDocContent(downloadLocation));
         assertEquals("", provider.getRuleDocContent(ANALYZER, RULE));
+    }
+
+    @Test
+    void prefersLocalDocumentationWhenDtpAlsoProvidesTheRule(@TempDir Path localDirectory) throws IOException {
+        String localPage = "<html><body>Local documentation for " + RULE + "</body></html>";
+        Files.write(localDirectory.resolve(RULE + ".html"), localPage.getBytes(StandardCharsets.UTF_8));
+        settings.setProperty("report.rules", localDirectory.toString());
+        AtomicInteger downloads = new AtomicInteger();
+        server.createContext(DOC_DIR + "rule.html", exchange -> {
+            downloads.incrementAndGet();
+            respond(exchange, 200, "text/html", HTML);
+        });
+
+        assertEquals(localPage, new RuleDocumentationProvider(settings).getRuleDocContent(ANALYZER, RULE));
+        assertEquals(1, availabilityProbes.get());
+        assertEquals(0, ruleLookups.get());
+        assertEquals(0, downloads.get());
     }
 
     @Test
