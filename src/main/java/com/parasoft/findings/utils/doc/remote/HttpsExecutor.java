@@ -26,6 +26,7 @@ import org.apache.http.client.config.AuthSchemes;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.fluent.Executor;
 import org.apache.http.client.fluent.Request;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.Configurable;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.config.Lookup;
@@ -36,6 +37,7 @@ import org.apache.http.conn.socket.ConnectionSocketFactory;
 import org.apache.http.conn.socket.PlainConnectionSocketFactory;
 import org.apache.http.conn.ssl.SSLConnectionSocketFactory;
 import org.apache.http.impl.auth.*;
+import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.params.*;
@@ -62,7 +64,7 @@ public final class HttpsExecutor {
         // Just to prevent do instances
     }
 
-    private static final HttpClient CLIENT;
+    private static final CloseableHttpClient CLIENT;
 
     static {
         X509TrustManager trustAllManager = new X509TrustManager() {
@@ -141,6 +143,10 @@ public final class HttpsExecutor {
         public ResponseContent execute(Request request, ResponseHandler<ResponseContent> handler)
                 throws IOException {
             return _executor.execute(request).handleResponse(handler);
+        }
+
+        CloseableHttpResponse execute(HttpUriRequest request) throws IOException {
+            return CLIENT.execute(request);
         }
     }
 

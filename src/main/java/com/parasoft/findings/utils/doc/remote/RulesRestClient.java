@@ -17,8 +17,13 @@
 package com.parasoft.findings.utils.doc.remote;
 
 import com.parasoft.findings.utils.common.IStringConstants;
+import com.parasoft.findings.utils.common.util.StringUtil;
 
+import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.Properties;
 
 
@@ -28,17 +33,17 @@ import java.util.Properties;
 public final class RulesRestClient
         extends RestClient {
     public static final String DTP_URL = "dtp.url";
-    private final String dtpUrl;
+    private final URI dtpUri;
 
 
     /**
      * Private constructor.
      *
-     * @param dtpUrl
+     * @param dtpUri the DTP base URI, ending in a slash
      */
-    private RulesRestClient(String dtpUrl) {
-        super(URI.create(dtpUrl + "grs/api/v1.6/rules"));
-        this.dtpUrl = dtpUrl;
+    private RulesRestClient(URI dtpUri) {
+        super(dtpUri.resolve("grs/api/v1.6/rules")); //$NON-NLS-1$
+        this.dtpUri = dtpUri;
     }
 
     /**
@@ -54,7 +59,7 @@ public final class RulesRestClient
         }
         dtpUrl = dtpUrl.trim();
         dtpUrl = dtpUrl.endsWith("/") ? dtpUrl : dtpUrl + "/";
-        RulesRestClient client = new RulesRestClient(dtpUrl);
+        RulesRestClient client = new RulesRestClient(URI.create(dtpUrl));
         client.validateDtpDocService();
         return client;
     }
@@ -137,17 +142,68 @@ public final class RulesRestClient
      * @return content of given url, empty String if exception happens
      */
     public synchronized String getRuleContent(String docUrl) {
-        if (!docUrl.contains(this.dtpUrl + "grs/dtp/rulesdoc")) {
-            Logger.getLogger().warn("The URL does not point to any rule documentation: " + docUrl); //$NON-NLS-1$
+        return downloadRuleContent(docUrl, null);
+    }
+
+    /** Downloads rule documentation and checks that it contains the ID requested by the caller. */
+    public synchronized String getRuleContent(String docUrl, String ruleId) {
+        if (StringUtil.isEmptyTrimmed(ruleId)) {
+            return IStringConstants.EMPTY;
+        }
+        return downloadRuleContent(docUrl, ruleId);
+    }
+
+    private String downloadRuleContent(String docUrl, String ruleId) {
+        if (docUrl == null) {
             return IStringConstants.EMPTY;
         }
         try {
-            URI uri = new URI(docUrl);
-            return getString(uri);
-        } catch (Exception e) { // parasoft-suppress OWASP2021.A5.NCE "This is intentionally designed to ensure exceptions during rule content fetching don't cause the process to fail."
-            Logger.getLogger().warn("Failed to load rule content from DTP: " + e.getMessage()); //$NON-NLS-1$
-            return IStringConstants.EMPTY;
+            String contents = getStringWithValidatedRedirects(new URI(docUrl), target -> validateDownloadUri(dtpUri, target));
+            if (ruleId == null || contents.contains(ruleId)) {
+                return contents;
+            }
+            Logger.getLogger().warn("DTP rule documentation does not contain the requested rule ID: " + ruleId); //$NON-NLS-1$
+        } catch (URISyntaxException e) {
+            Logger.getLogger().warn("DTP returned an invalid rule documentation URL."); //$NON-NLS-1$
+        } catch (IOException | RuntimeException e) {
+            Logger.getLogger().warn("Failed to load rule documentation from DTP: " + e.getMessage()); //$NON-NLS-1$
         }
+        return IStringConstants.EMPTY;
+    }
+
+    static void validateDownloadUri(URI base, URI target) {
+        String scheme = target.getScheme();
+        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) //$NON-NLS-1$ //$NON-NLS-2$
+                || !scheme.equalsIgnoreCase(base.getScheme())) {
+            throw new IllegalArgumentException("The documentation URL must use the same HTTP or HTTPS scheme as the configured DTP URL"); //$NON-NLS-1$
+        }
+        if (target.getHost() == null || !target.getHost().equalsIgnoreCase(base.getHost())) {
+            throw new IllegalArgumentException("The documentation URL hostname does not match the configured DTP hostname"); //$NON-NLS-1$
+        }
+        if (target.getUserInfo() != null) {
+            throw new IllegalArgumentException("The documentation URL contains user information"); //$NON-NLS-1$
+        }
+        if (effectivePort(target) != effectivePort(base)) {
+            throw new IllegalArgumentException("The documentation URL port does not match the configured DTP port"); //$NON-NLS-1$
+        }
+
+        String directory = base.resolve("grs/dtp/rulesdoc/").normalize().getPath(); //$NON-NLS-1$
+        String path = target.getPath();
+        // Keep the path comparison unambiguous when the HTTP client or server normalizes it.
+        if (!path.startsWith(directory) || path.length() == directory.length()
+                || path.indexOf('\\') >= 0 || path.indexOf(';') >= 0 || path.indexOf('%') >= 0
+                || target.getRawPath().toLowerCase(Locale.ROOT).contains("%2f") //$NON-NLS-1$
+                || Arrays.stream(path.split("/")).anyMatch(part -> part.equals(".") || part.equals(".."))) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+            throw new IllegalArgumentException("The documentation URL path is invalid or outside the configured DTP documentation directory"); //$NON-NLS-1$
+        }
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() >= 0) {
+            return uri.getPort();
+        }
+        // DTP may omit the default port even when dtp.url includes it explicitly.
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80; //$NON-NLS-1$
     }
 
     public static class RuleInfo {

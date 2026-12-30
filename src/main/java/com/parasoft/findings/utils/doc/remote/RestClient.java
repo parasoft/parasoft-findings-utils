@@ -16,11 +16,17 @@
 
 package com.parasoft.findings.utils.doc.remote;
 
+import org.apache.http.Header;
 import org.apache.http.HttpEntity;
+import org.apache.http.HttpHeaders;
 import org.apache.http.HttpResponse;
+import org.apache.http.HttpStatus;
 import org.apache.http.StatusLine;
 import org.apache.http.client.ResponseHandler;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.fluent.Request;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
 import org.apache.http.entity.ContentType;
 import org.apache.http.util.EntityUtils;
 
@@ -28,6 +34,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /**
  * Class communicates with a target DTP REST service.
@@ -53,6 +60,8 @@ public class RestClient {
     private static final int _socketLongTimeoutMillis = DEFAULT_READ_LONG_TIMEOUT * 1000;
 
     private static final int _connectionTimeoutMillis = DEFAULT_CONNECT_TIMEOUT * 1000;
+    private static final int MAX_DOCUMENT_REDIRECTS = 5;
+    private static final int HTTP_PERMANENT_REDIRECT = 308;
 
     /**
      * Separator used to construct rest requests
@@ -91,6 +100,50 @@ public class RestClient {
             };
         }
         return content.asString();
+    }
+
+    String getStringWithValidatedRedirects(URI uri, Consumer<URI> validateDownloadUri) throws IOException {
+        // Redirects are handled here so the same validation runs before every download request.
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setConnectTimeout(_connectionTimeoutMillis)
+                .setSocketTimeout(_socketTimeoutMillis)
+                .setRedirectsEnabled(false)
+                .build();
+        for (int redirects = 0; redirects <= MAX_DOCUMENT_REDIRECTS; redirects++) {
+            validateDownloadUri.accept(uri);
+            HttpGet request = new HttpGet(uri);
+            request.setConfig(requestConfig);
+            try (CloseableHttpResponse response = _executor.execute(request)) {
+                int status = response.getStatusLine().getStatusCode();
+                if (status >= HttpStatus.SC_OK && status < HttpStatus.SC_MULTIPLE_CHOICES) {
+                    return createContent(response.getEntity()).asString();
+                }
+                if (!isRedirect(status)) {
+                    throw new IOException("DTP returned HTTP " + status); //$NON-NLS-1$
+                }
+                Header location = response.getFirstHeader(HttpHeaders.LOCATION);
+                if (location == null || location.getValue().trim().isEmpty()) {
+                    throw new IOException("DTP redirected to an empty documentation URL"); //$NON-NLS-1$
+                }
+                try {
+                    uri = uri.resolve(location.getValue());
+                } catch (IllegalArgumentException e) {
+                    throw new IOException("DTP redirected to an invalid documentation URL", e); //$NON-NLS-1$
+                }
+            }
+        }
+        throw new IOException("DTP returned too many documentation redirects"); //$NON-NLS-1$
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == HttpStatus.SC_MOVED_PERMANENTLY || status == HttpStatus.SC_MOVED_TEMPORARILY
+                || status == HttpStatus.SC_SEE_OTHER || status == HttpStatus.SC_TEMPORARY_REDIRECT
+                || status == HTTP_PERMANENT_REDIRECT;
+    }
+
+    private static ResponseContent createContent(HttpEntity entity) throws IOException {
+        return entity == null ? ResponseContent.NO_CONTENT
+                : new ResponseContent(EntityUtils.toByteArray(entity), ContentType.getOrDefault(entity));
     }
 
     private ResponseContent executeRequest(Request request, URI uri)
@@ -216,8 +269,7 @@ public class RestClient {
         public ResponseContent handleResponse(HttpResponse response)
                 throws IOException {
             StatusLine statusLine = response.getStatusLine();
-            HttpEntity entity = response.getEntity();
-            ResponseContent content = entity != null ? createContent(entity) : ResponseContent.NO_CONTENT;
+            ResponseContent content = createContent(response.getEntity());
             int statusCode = statusLine.getStatusCode();
             if (statusCode >= 300) {
                 Logger.getLogger().debug("Received response with status code: " + //$NON-NLS-1$
@@ -230,9 +282,5 @@ public class RestClient {
             return content;
         }
 
-        protected ResponseContent createContent(HttpEntity entity)
-                throws IOException {
-            return new ResponseContent(EntityUtils.toByteArray(entity), ContentType.getOrDefault(entity));
-        }
     }
 }

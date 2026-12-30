@@ -57,19 +57,11 @@ class RuleDocumentationLocationHelper {
 
 
     public String getRuleDocLocation() {
-        String sUrl = null;
-        if (_settings != null) {
-            sUrl = createCustomLoc();
-        }
-
-        if (sUrl == null) {
-            sUrl = createDtpLocation();
-        }
-
-        return sUrl;
+        String localLocation = getLocalRuleDocLocation();
+        return localLocation != null ? localLocation : getDtpRuleDocLocation();
     }
 
-    private String createDtpLocation() {
+    String getDtpRuleDocLocation() {
         if (_client == null) {
             Logger.getLogger().debug("No DTP rules client available, cannot show DTP docs for " + _sRuleId); //$NON-NLS-1$
             return null;
@@ -91,7 +83,10 @@ class RuleDocumentationLocationHelper {
         return ruleInfo._sDocUrl;
     }
 
-    private String createCustomLoc() {
+    String getLocalRuleDocLocation() {
+        if (_settings == null) {
+            return null;
+        }
         String localDocLocation = (String) _settings.get("report.rules");
         if (StringUtil.isEmptyTrimmed(localDocLocation)) {
             return null;
