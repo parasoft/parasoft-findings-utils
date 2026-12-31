@@ -165,7 +165,7 @@ public final class RulesRestClient
             Logger.getLogger().warn("DTP rule documentation does not contain the requested rule ID: " + ruleId); //$NON-NLS-1$
         } catch (URISyntaxException e) {
             Logger.getLogger().warn("DTP returned an invalid rule documentation URL."); //$NON-NLS-1$
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) { // parasoft-suppress OWASP2021.A5.NCE "Rule documentation is optional. Download failures are logged and treated as unavailable documentation."
             Logger.getLogger().warn("Failed to load rule documentation from DTP: " + e.getMessage()); //$NON-NLS-1$
         }
         return IStringConstants.EMPTY;
